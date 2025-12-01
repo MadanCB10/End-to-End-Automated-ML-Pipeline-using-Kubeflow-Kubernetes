@@ -1,0 +1,207 @@
+# PIPELINE DEFINITION
+# Name: student-pass-prediction-pipeline
+# Description: 3-step ML pipeline: preprocess, train, evaluate
+components:
+  comp-evaluate-model:
+    executorLabel: exec-evaluate-model
+    inputDefinitions:
+      artifacts:
+        dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+  comp-preprocess-data:
+    executorLabel: exec-preprocess-data
+    outputDefinitions:
+      artifacts:
+        dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-train-model:
+    executorLabel: exec-train-model
+    inputDefinitions:
+      artifacts:
+        dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-evaluate-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - evaluate_model
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas' 'scikit-learn'\
+          \ 'joblib'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.14.6' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef evaluate_model(\n    model: dsl.Input[dsl.Model],\n    dataset:\
+          \ dsl.Input[dsl.Dataset],\n    metrics: dsl.Output[dsl.Metrics],\n):\n \
+          \   \"\"\"Evaluate model and return accuracy\"\"\"\n    import pandas as\
+          \ pd\n    import joblib\n    from sklearn.metrics import accuracy_score\n\
+          \n    # Load model and data\n    trained_model = joblib.load(model.path)\n\
+          \    df = pd.read_csv(dataset.path)\n    X = df[[\"age\", \"marks\"]]\n\
+          \    y = df[\"passed\"]\n\n    # Make predictions\n    preds = trained_model.predict(X)\n\
+          \    acc = float(accuracy_score(y, preds))\n\n    # Log metrics\n    metrics.log_metric(\"\
+          accuracy\", acc)\n    metrics.log_metric(\"accuracy_percentage\", acc *\
+          \ 100)\n\n    print(f\"\u2705 Evaluation complete! Accuracy: {acc*100:.2f}%\"\
+          )\n\n"
+        image: python:3.9
+    exec-preprocess-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - preprocess_data
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas'  &&\
+          \  python3 -m pip install --quiet --no-warn-script-location 'kfp==2.14.6'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef preprocess_data(dataset: dsl.Output[dsl.Dataset]):\n    \"\"\"\
+          Preprocess the student data\"\"\"\n    import pandas as pd\n\n    df = pd.DataFrame(\n\
+          \        {\n            \"age\": [18, 19, 20, 21, 22, 23],\n           \
+          \ \"marks\": [35, 45, 52, 65, 70, 80],\n            \"passed\": [0, 0, 1,\
+          \ 1, 1, 1],\n        }\n    )\n\n    # Save to output artifact\n    df.to_csv(dataset.path,\
+          \ index=False)\n\n    print(\"\u2705 Preprocessing complete!\")\n    print(f\"\
+          Data saved to {dataset.path}\")\n\n"
+        image: python:3.9
+    exec-train-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train_model
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas' 'scikit-learn'\
+          \ 'joblib'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.14.6' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train_model(dataset: dsl.Input[dsl.Dataset], model: dsl.Output[dsl.Model]):\n\
+          \    \"\"\"Train Logistic Regression model\"\"\"\n    import pandas as pd\n\
+          \    import joblib\n    from sklearn.linear_model import LogisticRegression\n\
+          \n    # Read data\n    df = pd.read_csv(dataset.path)\n    X = df[[\"age\"\
+          , \"marks\"]]\n    y = df[\"passed\"]\n\n    # Train model\n    lr_model\
+          \ = LogisticRegression()\n    lr_model.fit(X, y)\n\n    # Save model to\
+          \ output artifact\n    joblib.dump(lr_model, model.path)\n\n    print(\"\
+          \u2705 Training complete!\")\n    print(f\"Model saved to {model.path}\"\
+          )\n\n"
+        image: python:3.9
+pipelineInfo:
+  description: '3-step ML pipeline: preprocess, train, evaluate'
+  name: student-pass-prediction-pipeline
+root:
+  dag:
+    tasks:
+      evaluate-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-evaluate-model
+        dependentTasks:
+        - preprocess-data
+        - train-model
+        inputs:
+          artifacts:
+            dataset:
+              taskOutputArtifact:
+                outputArtifactKey: dataset
+                producerTask: preprocess-data
+            model:
+              taskOutputArtifact:
+                outputArtifactKey: model
+                producerTask: train-model
+        taskInfo:
+          name: evaluate-model
+      preprocess-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-preprocess-data
+        taskInfo:
+          name: preprocess-data
+      train-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-train-model
+        dependentTasks:
+        - preprocess-data
+        inputs:
+          artifacts:
+            dataset:
+              taskOutputArtifact:
+                outputArtifactKey: dataset
+                producerTask: preprocess-data
+        taskInfo:
+          name: train-model
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.14.6
